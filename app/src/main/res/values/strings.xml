@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">Bihar Samvad AI</string>
+    <string name="header_title">Bihar Samvad Studio AI</string>
+    <string name="header_subtitle">बिहार संवाद • Newsroom Studio</string>
+    <string name="badge_bs">BS</string>
+    <string name="btn_upload_logo">Logo</string>
+    <string name="btn_get_apk">Get APK</string>
+    <string name="tab_post_ai">Post AI</string>
+    <string name="tab_card_studio">Card Studio</string>
+    <string name="tab_earnings">Earnings</string>
+    <string name="tab_super_admin">Super Admin</string>
+    <string name="auto_mode_title">Auto Breaking News Mode</string>
+    <string name="auto_mode_desc">Auto Breaking News Mode: fetches/generates today\'s trending Bihar &amp; national news, writes journalistic Hindi copy, generates a newsroom card, and auto-publishes.</string>
+    <string name="btn_start_autopost">Start Auto-Post</string>
+    <string name="btn_stop_autopost">Stop Auto-Post</string>
+    <string name="btn_auto_now">Auto News + Card</string>
+    <string name="label_schedule_interval">Schedule Interval</string>
+    <string name="label_news_category">News Category</string>
+    <string name="btn_download_png">Download High-Res PNG</string>
+    <string name="btn_publish_photo_post">Publish Photo + Post</string>
+    <string name="btn_test_connection">Test Connection</string>
+    <string name="btn_save_credentials">Save Credentials</string>
+</resources>

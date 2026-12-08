@@ -1,0 +1,184 @@
+package com.example.card
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+
+object CardExporter {
+
+    suspend fun saveCardPngToGallery(context: Context, bitmap: Bitmap): Result<Uri> =
+        withContext(Dispatchers.IO) {
+            try {
+                val fileName = "BiharSamvad_${System.currentTimeMillis()}.png"
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(
+                            MediaStore.Images.Media.RELATIVE_PATH,
+                            Environment.DIRECTORY_PICTURES + "/BiharSamvadStudio"
+                        )
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                    val resolver = context.contentResolver
+                    val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: return@withContext Result.failure(IllegalStateException("Unable to create MediaStore entry."))
+
+                    resolver.openOutputStream(uri)?.use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    Result.success(uri)
+                } else {
+                    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+                    val outFile = File(dir, fileName)
+                    FileOutputStream(outFile).use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        outFile
+                    )
+                    Result.success(uri)
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    suspend fun saveCardToInternalFile(context: Context, bitmap: Bitmap): String =
+        withContext(Dispatchers.IO) {
+            val dir = File(context.filesDir, "cards").apply { mkdirs() }
+            val outFile = File(dir, "card_${System.currentTimeMillis()}.png")
+            FileOutputStream(outFile).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            outFile.absolutePath
+        }
+
+    fun shareCardImage(context: Context, bitmap: Bitmap) {
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val file = File(dir, "bihar_samvad_card.png")
+        FileOutputStream(file).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share Bihar Samvad Card"))
+    }
+
+    fun writeTextToUri(context: Context, uri: Uri, content: String): Result<Unit> = runCatching {
+        context.contentResolver.openOutputStream(uri)?.use { out ->
+            out.write(content.toByteArray(Charsets.UTF_8))
+        } ?: error("Cannot open destination URI")
+    }
+
+    suspend fun saveGitHubWorkflowToDownloads(context: Context): Result<String> =
+        withContext(Dispatchers.IO) {
+            val content = buildCapacitorApkWorkflowYaml()
+            val fileName = "build-android-apk.yml"
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                        put(MediaStore.Downloads.MIME_TYPE, "text/yaml")
+                        put(
+                            MediaStore.Downloads.RELATIVE_PATH,
+                            Environment.DIRECTORY_DOWNLOADS + "/BiharSamvadStudio"
+                        )
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val resolver = context.contentResolver
+                    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: return@withContext Result.failure(IllegalStateException("Unable to create file in Downloads."))
+
+                    resolver.openOutputStream(uri)?.use { out ->
+                        out.write(content.toByteArray(Charsets.UTF_8))
+                    }
+                    values.clear()
+                    values.put(MediaStore.Downloads.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    Result.success("Saved to Downloads/BiharSamvadStudio/$fileName")
+                } else {
+                    Result.failure(UnsupportedOperationException("Use file picker on Android 9 or older"))
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    fun shareGitHubWorkflowFile(context: Context) {
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val file = File(dir, "build-android-apk.yml")
+        file.writeText(buildCapacitorApkWorkflowYaml(), Charsets.UTF_8)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/yaml"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share GitHub Workflow (.yml)"))
+    }
+
+    fun buildCapacitorApkWorkflowYaml(): String = """
+name: Build Bihar Samvad Studio Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare CI debug keystore if absent
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkey -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Build Debug APK
+        run: |
+          chmod +x gradlew || true
+          ./gradlew assembleDebug
+
+      - name: Upload Bihar Samvad Studio APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bihar-samvad-studio-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+    """.trimIndent()
+}

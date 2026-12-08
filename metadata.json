@@ -1,0 +1,6 @@
+{
+  "name": "Bihar Samvad AI",
+  "description": "Regional Hindi news automation and breaking news card studio for Bihar Samvad.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
