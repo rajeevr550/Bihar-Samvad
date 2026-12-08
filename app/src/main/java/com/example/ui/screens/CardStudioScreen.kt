@@ -315,15 +315,16 @@ private fun CardStudioControls(
     }
 
     // Banner Style Chips
-    Row(
+    FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
         BannerStyle.entries.forEach { style ->
             FilterChip(
                 selected = draft.bannerStyle == style,
                 onClick = { onBannerStyleChange(style) },
-                label = { Text(style.label) },
+                label = { Text(style.label, maxLines = 1) },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = BreakingCrimson.copy(alpha = 0.25f),
                     selectedLabelColor = TextPrimary,

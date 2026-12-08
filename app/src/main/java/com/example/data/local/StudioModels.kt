@@ -36,8 +36,8 @@ enum class ScheduleInterval(val label: String, val minutes: Int) {
 }
 
 enum class BannerStyle(val label: String) {
-    CRIMSON_BLUE("Breaking Red & Royal Blue"),
-    BLUE_CRIMSON("Royal Blue & Crimson")
+    CRIMSON_BLUE("Red & Royal Blue"),
+    BLUE_CRIMSON("Royal Blue & Red")
 }
 
 data class GeneratedNewsPackage(

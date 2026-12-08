@@ -31,6 +31,36 @@ class SocialPublisher {
 
     private val admobRegex = Regex("^ca-app-pub-\\d{16}/\\d{10}$")
 
+    private fun resolvePageAccessToken(pageId: String, rawToken: String): String {
+        val cleanPageId = URLEncoder.encode(pageId.trim(), "UTF-8")
+        val cleanToken = URLEncoder.encode(rawToken.trim(), "UTF-8")
+        val url = "https://graph.facebook.com/v21.0/$cleanPageId?fields=id,name,access_token&access_token=$cleanToken"
+        return runCatching {
+            val request = Request.Builder().url(url).get().build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use rawToken.trim()
+                val json = JSONObject(response.body?.string().orEmpty())
+                val exchanged = json.optString("access_token").trim()
+                exchanged.ifBlank { rawToken.trim() }
+            }
+        }.getOrDefault(rawToken.trim())
+    }
+
+    private fun formatMetaGraphError(httpCode: Int, bodyStr: String): String {
+        val errMsg = runCatching {
+            JSONObject(bodyStr).optJSONObject("error")?.optString("message")
+        }.getOrNull().orEmpty()
+        val combined = "$errMsg $bodyStr".lowercase()
+        return when {
+            "publish_actions" in combined || "(#200)" in combined ->
+                "Meta rejected posting (#200): You used a User Token or personal Profile ID instead of a Facebook Page Access Token. In Graph API Explorer, grant 'pages_manage_posts' & 'pages_read_engagement', select your Page ('बिहार संवाद') under 'User or Page', copy that Page Access Token into Super Admin — or use Make.com Webhook."
+            errMsg.isNotBlank() ->
+                "Meta Graph API HTTP $httpCode: $errMsg"
+            else ->
+                "Meta Graph API HTTP $httpCode: ${bodyStr.take(160)}"
+        }
+    }
+
     suspend fun testConnections(credentials: StudioCredentials): ConnectionCheckResult =
         withContext(Dispatchers.IO) {
             var metaOk: Boolean? = null
@@ -40,7 +70,8 @@ class SocialPublisher {
                 try {
                     val pageId = URLEncoder.encode(credentials.metaPageId.trim(), "UTF-8")
                     val token = URLEncoder.encode(credentials.pageAccessToken.trim(), "UTF-8")
-                    val url = "https://graph.facebook.com/v21.0/$pageId?fields=id,name,fan_count&access_token=$token"
+                    val url =
+                        "https://graph.facebook.com/v21.0/$pageId?metadata=1&fields=id,name,fan_count,access_token&access_token=$token"
                     val request = Request.Builder().url(url).get().build()
                     client.newCall(request).execute().use { response ->
                         val bodyStr = response.body?.string().orEmpty()
@@ -48,18 +79,29 @@ class SocialPublisher {
                             val json = JSONObject(bodyStr)
                             val name = json.optString("name", "Page")
                             val fans = json.optLong("fan_count", -1L)
-                            metaOk = true
-                            metaMessage = if (fans >= 0) {
-                                "Connected: $name ($fans followers)"
+                            val metaType = json.optJSONObject("metadata")?.optString("type").orEmpty()
+                            val hasExchangedPageToken = json.optString("access_token").isNotBlank()
+
+                            if (metaType.isNotBlank() && metaType != "page") {
+                                metaOk = false
+                                metaMessage =
+                                    "ID belongs to a Facebook $metaType, not a Page. Enter your Page ID for बिहार संवाद."
                             } else {
-                                "Connected: $name"
+                                metaOk = true
+                                val baseMsg = if (fans >= 0) {
+                                    "Connected: $name ($fans followers)"
+                                } else {
+                                    "Connected: $name"
+                                }
+                                metaMessage = if (hasExchangedPageToken) {
+                                    "$baseMsg • Auto Page Token ready"
+                                } else {
+                                    baseMsg
+                                }
                             }
                         } else {
                             metaOk = false
-                            val errMsg = runCatching {
-                                JSONObject(bodyStr).optJSONObject("error")?.optString("message")
-                            }.getOrNull()
-                            metaMessage = "HTTP ${response.code}: ${errMsg ?: bodyStr.take(120)}"
+                            metaMessage = formatMetaGraphError(response.code, bodyStr)
                         }
                     }
                 } catch (e: Exception) {
@@ -74,7 +116,7 @@ class SocialPublisher {
                 try {
                     val payload = JSONObject().apply {
                         put("event", "connection_test")
-                        put("app", "Bihar Samvad Studio AI")
+                        put("app", "Bihar Samvad AI")
                         put("page", "बिहार संवाद")
                         put("timestampMs", System.currentTimeMillis())
                     }.toString()
@@ -131,7 +173,7 @@ class SocialPublisher {
         if (!hasMeta && !hasWebhook) {
             return@withContext Result.failure(
                 IllegalStateException(
-                    "No publishing target configured. Enter Meta Page ID + Access Token or Make.com Webhook URL in Super Admin."
+                    "No publishing target configured. Enter Meta Page ID + Page Access Token or Make.com Webhook URL in Super Admin."
                 )
             )
         }
@@ -147,12 +189,17 @@ class SocialPublisher {
             append(postBodyHindi.trim())
         }
 
+        var metaFailureMessage: String? = null
         if (hasMeta) {
             try {
+                val pageToken = resolvePageAccessToken(
+                    pageId = credentials.metaPageId,
+                    rawToken = credentials.pageAccessToken
+                )
                 val pageId = URLEncoder.encode(credentials.metaPageId.trim(), "UTF-8")
                 val multipart = MultipartBody.Builder()
                     .setType(MultipartBody.FORM)
-                    .addFormDataPart("access_token", credentials.pageAccessToken.trim())
+                    .addFormDataPart("access_token", pageToken)
                     .addFormDataPart("caption", caption)
                     .addFormDataPart(
                         "source",
@@ -171,7 +218,6 @@ class SocialPublisher {
                     if (response.isSuccessful) {
                         val json = JSONObject(bodyStr)
                         val postId = json.optString("post_id").ifBlank { json.optString("id") }
-                        // Also forward to Make.com webhook if configured
                         if (hasWebhook) {
                             sendWebhookBestEffort(
                                 webhookUrl = credentials.makeWebhookUrl.trim(),
@@ -192,20 +238,20 @@ class SocialPublisher {
                             )
                         )
                     } else {
-                        val errMsg = runCatching {
-                            JSONObject(bodyStr).optJSONObject("error")?.optString("message")
-                        }.getOrNull()
-                        return@withContext Result.failure(
-                            IllegalStateException("Meta Graph API HTTP ${response.code}: ${errMsg ?: bodyStr.take(160)}")
-                        )
+                        metaFailureMessage = formatMetaGraphError(response.code, bodyStr)
                     }
                 }
             } catch (e: Exception) {
-                return@withContext Result.failure(e)
+                metaFailureMessage = e.localizedMessage ?: "Meta Graph API request failed"
+            }
+
+            if (!hasWebhook) {
+                return@withContext Result.failure(
+                    IllegalStateException(metaFailureMessage ?: "Meta publish failed.")
+                )
             }
         }
 
-        // Otherwise publish via Make.com Webhook
         try {
             val responseMsg = sendWebhook(
                 webhookUrl = credentials.makeWebhookUrl.trim(),
@@ -217,15 +263,25 @@ class SocialPublisher {
                 pngBytes = pngBytes,
                 metaPostId = null
             )
+            val detail = if (metaFailureMessage != null) {
+                "Meta failed, sent via Make.com Webhook ($responseMsg)"
+            } else {
+                "Sent to Make.com Webhook ($responseMsg)"
+            }
             Result.success(
                 PublishOutcome(
                     channel = "PUBLISHED_WEBHOOK",
                     externalId = null,
-                    detailMessage = "Sent to Make.com Webhook ($responseMsg)"
+                    detailMessage = detail
                 )
             )
         } catch (e: Exception) {
-            Result.failure(e)
+            val combined = if (metaFailureMessage != null) {
+                "$metaFailureMessage | Webhook fallback failed: ${e.localizedMessage}"
+            } else {
+                e.localizedMessage ?: "Webhook publish failed"
+            }
+            Result.failure(IllegalStateException(combined))
         }
     }
 
