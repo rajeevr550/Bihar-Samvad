@@ -26,7 +26,7 @@ data class StudioSettings(
     val scheduleInterval: ScheduleInterval = ScheduleInterval.MIN_30,
     val selectedCategory: NewsCategory = NewsCategory.ALL_BIHAR,
     val dailyPostTarget: Int = 8,
-    val includeAiPhoto: Boolean = true
+    val includeAiPhoto: Boolean = false
 )
 
 class StudioPreferences(private val context: Context) {
@@ -57,7 +57,7 @@ class StudioPreferences(private val context: Context) {
             scheduleInterval = ScheduleInterval.fromMinutes(intervalMinutes),
             selectedCategory = category,
             dailyPostTarget = (prefs[Keys.DAILY_POST_TARGET] ?: 8).coerceIn(1, 50),
-            includeAiPhoto = prefs[Keys.INCLUDE_AI_PHOTO] ?: true
+            includeAiPhoto = prefs[Keys.INCLUDE_AI_PHOTO] ?: false
         )
     }
 

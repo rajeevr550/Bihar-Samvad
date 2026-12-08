@@ -266,7 +266,7 @@ fun PostAiScreen(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
                                 onClick = onToggleAutoPost,
@@ -275,9 +275,9 @@ fun PostAiScreen(
                                     contentColor = if (autoPostEnabled) Color.White else StudioBackground
                                 ),
                                 shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .weight(0.95f)
                                     .testTag("toggle_autopost_button")
                             ) {
                                 Icon(
@@ -285,7 +285,7 @@ fun PostAiScreen(
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = stringResource(
                                         if (autoPostEnabled) R.string.btn_stop_autopost else R.string.btn_start_autopost
@@ -306,9 +306,9 @@ fun PostAiScreen(
                                     contentColor = Color.White
                                 ),
                                 shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                                 modifier = Modifier
-                                    .weight(1.15f)
+                                    .weight(1.25f)
                                     .testTag("auto_news_now_button")
                             ) {
                                 Icon(
@@ -316,7 +316,7 @@ fun PostAiScreen(
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = stringResource(R.string.btn_auto_now),
                                     style = MaterialTheme.typography.labelLarge,

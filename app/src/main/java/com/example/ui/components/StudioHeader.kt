@@ -79,7 +79,7 @@ fun StudioHeader(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -89,14 +89,14 @@ fun StudioHeader(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
                             .background(
                                 Brush.linearGradient(
                                     colors = listOf(BreakingCrimson, BroadcastBlue)
                                 )
                             )
-                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp)),
+                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(11.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         if (logoBitmap != null) {
@@ -151,7 +151,7 @@ fun StudioHeader(
                     Box(contentAlignment = Alignment.TopEnd) {
                         OutlinedButton(
                             onClick = onUploadLogoClick,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .height(36.dp)
@@ -160,12 +160,13 @@ fun StudioHeader(
                             Icon(
                                 imageVector = Icons.Rounded.Upload,
                                 contentDescription = "Upload page logo",
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = stringResource(R.string.btn_upload_logo),
-                                style = MaterialTheme.typography.labelMedium
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
                             )
                         }
                         if (logoBitmap != null) {
@@ -194,7 +195,7 @@ fun StudioHeader(
                             containerColor = StudioSurfaceElevated,
                             contentColor = TextPrimary
                         ),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .height(36.dp)
@@ -204,12 +205,13 @@ fun StudioHeader(
                             imageVector = Icons.Rounded.Android,
                             contentDescription = "Get APK Workflow",
                             tint = Color(0xFF34D399),
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = stringResource(R.string.btn_get_apk),
-                            style = MaterialTheme.typography.labelMedium
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
                         )
                     }
                 }

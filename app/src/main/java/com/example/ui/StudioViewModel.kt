@@ -10,6 +10,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.card.CardExporter
 import com.example.card.NewsCardRenderer
 import com.example.data.ai.NewsAiRepository
+import com.example.data.ai.getFirebaseDiagnosticMessage
+import com.example.data.ai.isFirebaseConfigured
 import com.example.data.local.BannerStyle
 import com.example.data.local.ConnectionCheckResult
 import com.example.data.local.EarningLogEntity
@@ -118,6 +120,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
+    val firebaseDiagnostic: Pair<Boolean, String>
+        get() = getFirebaseDiagnosticMessage(getApplication())
+
     private var schedulerJob: Job? = null
     private var renderJob: Job? = null
 
@@ -209,6 +214,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val dateStamp = NewsCardRenderer.formatHindiDateStamp()
 
         try {
+            if (!isFirebaseConfigured(getApplication())) {
+                _pipelineState.value = PipelineState.Error(
+                    "Firebase config (google-services.json) was missing when this APK was built. Add GOOGLE_SERVICES_JSON secret in GitHub and rebuild the APK."
+                )
+                return
+            }
             _pipelineState.value = PipelineState.Running(
                 step = "Fetching & writing journalistic Hindi news copy...",
                 progress = 0.25f
@@ -380,10 +391,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val causeMsg = error.cause?.localizedMessage.orEmpty()
         val combined = "$raw $causeMsg".lowercase()
         return when {
+            "default firebaseapp is not initialized" in combined || "initializeapp" in combined ->
+                "Firebase config (google-services.json) was missing when this APK was built. Add app/google-services.json (or GitHub Secret GOOGLE_SERVICES_JSON) and rebuild the APK."
             "limit: 0" in combined || "exceeded your current quota" in combined || "quota" in combined ->
-                "Firebase Free Tier quota limit reached (AI image generation requires the Firebase Blaze plan). Your Hindi news copy is saved in Card Studio—you can also pick a Gallery Photo there."
+                "Firebase Free Tier quota limit reached (AI image generation requires the Firebase Blaze plan). Turn off AI Newsroom Photo for Free Card Mode or pick a Gallery Photo in Card Studio."
             "app check" in combined || "403" in combined ->
-                "Firebase App Check attestation error (HTTP 403). Please verify Firebase setup."
+                "Firebase App Check attestation error (HTTP 403). Please verify Firebase App Check & build type."
             "something unexpected happened" in combined && causeMsg.isNotBlank() ->
                 "Network or AI stream error: $causeMsg. Please tap Auto News + Card again."
             else -> raw.ifBlank { causeMsg.ifBlank { "AI request failed." } }

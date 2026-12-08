@@ -80,7 +80,7 @@ fun ApkWorkflowDialog(
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Download build-android-apk.yml and place it inside .github/workflows/ in your GitHub repo to auto-build the APK on every push.",
+                    text = "Put build-android-apk.yml in .github/workflows/ and keep app/google-services.json (or add GOOGLE_SERVICES_JSON in GitHub Secrets) so Firebase AI works in your built APK.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
                 )

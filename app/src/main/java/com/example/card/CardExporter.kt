@@ -170,28 +170,49 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Prepare CI debug keystore if absent
+      - name: Verify or restore google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${'$'}{{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ ! -f debug.keystore ]; then
-            keytool -genkey -v -keystore debug.keystore \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "${'$'}GOOGLE_SERVICES_JSON" ]; then
+              printf '%s' "${'$'}GOOGLE_SERVICES_JSON" > app/google-services.json
+              if ! grep -q '"project_info"' app/google-services.json; then
+                printf '%s' "${'$'}GOOGLE_SERVICES_JSON" | base64 -d > app/google-services.json
+              fi
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+            else
+              echo "::error::app/google-services.json is missing! Commit app/google-services.json or add GOOGLE_SERVICES_JSON secret in GitHub."
+              exit 1
+            fi
           fi
 
-      - name: Build Debug APK
+      - name: Prepare CI release keystore if absent
+        run: |
+          if [ ! -f my-upload-key.jks ]; then
+            keytool -genkey -v -keystore my-upload-key.jks \
+              -storepass biharsamvad2026 -alias upload -keypass biharsamvad2026 \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Bihar Samvad AI,O=BiharSamvad,C=IN"
+          fi
+
+      - name: Build Release APK
+        env:
+          KEYSTORE_PATH: ${'$'}{{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: biharsamvad2026
+          KEY_PASSWORD: biharsamvad2026
         run: |
           if [ -f ./gradlew ]; then
             chmod +x ./gradlew
-            ./gradlew assembleDebug --no-daemon
+            ./gradlew assembleRelease --no-daemon
           else
-            gradle assembleDebug --no-daemon
+            gradle assembleRelease --no-daemon
           fi
 
       - name: Upload Bihar Samvad Studio APK
         uses: actions/upload-artifact@v4
         with:
-          name: bihar-samvad-studio-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: bihar-samvad-studio-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
     """.trimIndent()
 }

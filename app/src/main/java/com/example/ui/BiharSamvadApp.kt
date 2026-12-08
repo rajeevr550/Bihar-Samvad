@@ -340,6 +340,7 @@ fun BiharSamvadApp(
                             savedCredentials = settings.credentials,
                             connectionResult = connectionCheck,
                             isTestingConnection = isTestingConnection,
+                            firebaseStatus = viewModel.firebaseDiagnostic,
                             onSaveCredentials = { viewModel.saveCredentials(it) },
                             onTestConnection = { viewModel.testConnections(it) },
                             onDownloadGitHubFile = { downloadGitHubWorkflowFile() },

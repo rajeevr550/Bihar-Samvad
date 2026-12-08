@@ -71,6 +71,7 @@ fun SuperAdminScreen(
     savedCredentials: StudioCredentials,
     connectionResult: ConnectionCheckResult,
     isTestingConnection: Boolean,
+    firebaseStatus: Pair<Boolean, String>,
     onSaveCredentials: (StudioCredentials) -> Unit,
     onTestConnection: (StudioCredentials) -> Unit,
     onDownloadGitHubFile: () -> Unit,
@@ -293,8 +294,8 @@ fun SuperAdminScreen(
 
                     ConnectionStatusRow(
                         label = "Firebase AI Logic + App Check",
-                        statusOk = true,
-                        detail = "Gemini + Imagen studio engine provisioned"
+                        statusOk = firebaseStatus.first,
+                        detail = firebaseStatus.second
                     )
                     ConnectionStatusRow(
                         label = "Meta Graph API (बिहार संवाद)",

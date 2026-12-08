@@ -16,10 +16,29 @@ private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
+fun isFirebaseConfigured(context: Context): Boolean =
+    FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
+
+fun getFirebaseDiagnosticMessage(context: Context): Pair<Boolean, String> {
+    return if (isFirebaseConfigured(context)) {
+        val projectId = runCatching { FirebaseApp.getInstance().options.projectId }.getOrNull().orEmpty()
+        true to if (projectId.isNotBlank()) "Firebase ready ($projectId)" else "FirebaseApp initialized"
+    } else {
+        false to "Missing google-services.json in APK build — add GOOGLE_SERVICES_JSON secret in GitHub and rebuild"
+    }
+}
+
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
         if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
+            val app = FirebaseApp.initializeApp(context)
+            if (app == null) {
+                Log.e(
+                    TAG,
+                    "FirebaseApp.initializeApp returned null. Ensure app/google-services.json is present when building the APK."
+                )
+                return
+            }
         }
 
         if (BuildConfig.DEBUG) {
