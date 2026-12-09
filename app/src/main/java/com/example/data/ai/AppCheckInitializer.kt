@@ -29,6 +29,10 @@ private var lastConfiguredDebugToken: String? = null
 var lastAppCheckStatus: String = "Not initialized"
     private set
 
+@Volatile
+var firstAppCheckFailureDetail: String? = null
+    private set
+
 fun isFirebaseConfigured(context: Context): Boolean =
     FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
 
@@ -36,8 +40,10 @@ fun getFirebaseDiagnosticMessage(context: Context): Pair<Boolean, String> {
     return if (isFirebaseConfigured(context)) {
         val projectId = runCatching { FirebaseApp.getInstance().options.projectId }.getOrNull().orEmpty()
         val mode = if (BuildConfig.DEBUG) "Debug" else "Release"
-        true to buildString {
-            append("Firebase ready")
+        val healthy = firstAppCheckFailureDetail == null
+        healthy to buildString {
+            append("Firebase ")
+            append(if (healthy) "ready" else "App Check issue")
             if (projectId.isNotBlank()) append(" ($projectId)")
             append(" • $mode • $lastAppCheckStatus")
         }
@@ -46,9 +52,19 @@ fun getFirebaseDiagnosticMessage(context: Context): Pair<Boolean, String> {
     }
 }
 
-suspend fun refreshAppCheckToken(context: Context, forceRefresh: Boolean = true): Result<String> {
+/**
+ * Fetches an App Check token using cached token when valid (`forceRefresh = false` by default)
+ * so we do not trigger Firebase App Check SDK's RetryManager "Too many attempts." backoff.
+ * Captures the exact first-attempt attestation error before backoff masks it.
+ */
+suspend fun ensureAppCheckToken(
+    context: Context,
+    forceRefresh: Boolean = false
+): Result<String> {
     if (!isFirebaseConfigured(context)) {
-        return Result.failure(IllegalStateException("FirebaseApp is not initialized (missing google-services.json)."))
+        return Result.failure(
+            IllegalStateException("FirebaseApp is not initialized (missing google-services.json).")
+        )
     }
     return try {
         withTimeout(15_000L) {
@@ -58,6 +74,7 @@ suspend fun refreshAppCheckToken(context: Context, forceRefresh: Boolean = true)
                     .addOnSuccessListener { tokenResult ->
                         val token = tokenResult.token
                         if (token.isNotBlank()) {
+                            firstAppCheckFailureDetail = null
                             lastAppCheckStatus = if (BuildConfig.DEBUG) {
                                 "Debug token attested"
                             } else {
@@ -66,20 +83,47 @@ suspend fun refreshAppCheckToken(context: Context, forceRefresh: Boolean = true)
                             if (cont.isActive) cont.resume(Result.success(token))
                         } else {
                             if (cont.isActive) {
-                                cont.resume(Result.failure(IllegalStateException("App Check returned empty token.")))
+                                cont.resume(
+                                    Result.failure(IllegalStateException("App Check returned an empty token."))
+                                )
                             }
                         }
                     }
                     .addOnFailureListener { ex ->
                         Log.e(TAG, "App Check token fetch failed", ex)
-                        lastAppCheckStatus = "Token error: ${ex.localizedMessage ?: ex.javaClass.simpleName}"
-                        if (cont.isActive) cont.resume(Result.failure(ex))
+                        val detail = buildString {
+                            append(ex.javaClass.simpleName)
+                            if (!ex.localizedMessage.isNullOrBlank()) {
+                                append(": ")
+                                append(ex.localizedMessage)
+                            }
+                            val causeMsg = ex.cause?.localizedMessage
+                            if (!causeMsg.isNullOrBlank() && causeMsg != ex.localizedMessage) {
+                                append(" (cause: ")
+                                append(causeMsg)
+                                append(")")
+                            }
+                        }
+                        if (firstAppCheckFailureDetail == null ||
+                            !detail.contains("Too many attempts", ignoreCase = true)
+                        ) {
+                            firstAppCheckFailureDetail = detail
+                        }
+                        lastAppCheckStatus = "Error: ${firstAppCheckFailureDetail ?: detail}"
+                        if (cont.isActive) {
+                            cont.resume(
+                                Result.failure(
+                                    IllegalStateException(firstAppCheckFailureDetail ?: detail, ex)
+                                )
+                            )
+                        }
                     }
             }
         }
     } catch (e: Exception) {
-        Log.e(TAG, "App Check token refresh timed out or failed", e)
-        lastAppCheckStatus = "Token refresh failed: ${e.localizedMessage ?: e.javaClass.simpleName}"
+        Log.e(TAG, "App Check token fetch timed out or failed", e)
+        val detail = e.localizedMessage ?: e.javaClass.simpleName
+        lastAppCheckStatus = "Timeout/Error: $detail"
         Result.failure(e)
     }
 }

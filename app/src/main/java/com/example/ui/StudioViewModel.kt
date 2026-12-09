@@ -10,10 +10,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.card.CardExporter
 import com.example.card.NewsCardRenderer
 import com.example.data.ai.NewsAiRepository
+import com.example.data.ai.ensureAppCheckToken
+import com.example.data.ai.firstAppCheckFailureDetail
 import com.example.data.ai.getFirebaseDiagnosticMessage
 import com.example.data.ai.isFirebaseConfigured
 import com.example.data.ai.lastAppCheckStatus
-import com.example.data.ai.refreshAppCheckToken
 import com.example.data.local.BannerStyle
 import com.example.data.local.ConnectionCheckResult
 import com.example.data.local.EarningLogEntity
@@ -390,43 +391,30 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun isAppCheckOr403Error(error: Throwable): Boolean {
-        val combined = "${error.localizedMessage.orEmpty()} ${error.cause?.localizedMessage.orEmpty()}".lowercase()
-        return "app check" in combined || "403" in combined
-    }
-
     private suspend fun <T> runWithAppCheckRefresh(block: suspend () -> T): T {
-        return try {
-            block()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (!isAppCheckOr403Error(e)) throw e
-            Log.w(TAG, "AI request hit 403/App Check error; forcing App Check token refresh once", e)
-            val refreshResult = refreshAppCheckToken(getApplication(), forceRefresh = true)
-            _firebaseDiagnostic.value = getFirebaseDiagnosticMessage(getApplication())
-            if (refreshResult.isSuccess) {
-                block()
-            } else {
-                val tokenErr = refreshResult.exceptionOrNull()?.localizedMessage
-                throw IllegalStateException(
-                    "${e.localizedMessage ?: "HTTP 403"} [App Check: ${tokenErr ?: lastAppCheckStatus}]",
-                    e
-                )
-            }
+        val tokenCheck = ensureAppCheckToken(getApplication(), forceRefresh = false)
+        _firebaseDiagnostic.value = getFirebaseDiagnosticMessage(getApplication())
+        tokenCheck.onFailure { tokenErr ->
+            throw IllegalStateException(
+                "App Check attestation failed before AI call: ${firstAppCheckFailureDetail ?: tokenErr.localizedMessage ?: lastAppCheckStatus}",
+                tokenErr
+            )
         }
+        return block()
     }
 
     private fun formatAiError(error: Throwable): String {
         val raw = error.localizedMessage.orEmpty()
         val causeMsg = error.cause?.localizedMessage.orEmpty()
         val combined = "$raw $causeMsg".lowercase()
-        val detail = raw.ifBlank { causeMsg }.take(220)
+        val detail = raw.ifBlank { causeMsg }.take(260)
         return when {
             "default firebaseapp is not initialized" in combined || "initializeapp" in combined ->
                 "Firebase config (google-services.json) was missing when this APK was built. Add app/google-services.json (or GitHub Secret GOOGLE_SERVICES_JSON) and rebuild the APK."
             "limit: 0" in combined || "exceeded your current quota" in combined || "quota" in combined ->
                 "Firebase Free Tier quota limit reached (AI image generation requires the Firebase Blaze plan). Turn off AI Newsroom Photo for Free Card Mode or pick a Gallery Photo in Card Studio."
+            "too many attempts" in combined ->
+                "App Check rate-limited (Too many attempts). Close & reopen the app, check internet/VPN, or wait a few minutes. Detail: ${firstAppCheckFailureDetail ?: detail}"
             "app check" in combined || "403" in combined ->
                 "Firebase App Check / HTTP 403 ($lastAppCheckStatus): $detail"
             "something unexpected happened" in combined && causeMsg.isNotBlank() ->
@@ -728,11 +716,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _isTestingConnection.value = true
             prefs.saveCredentials(credentials)
-            val appCheckResult = refreshAppCheckToken(getApplication(), forceRefresh = true)
+            val appCheckResult = ensureAppCheckToken(getApplication(), forceRefresh = false)
             _firebaseDiagnostic.value = appCheckResult.fold(
                 onSuccess = { getFirebaseDiagnosticMessage(getApplication()) },
                 onFailure = { err ->
-                    false to "App Check failed ($lastAppCheckStatus): ${err.localizedMessage ?: "Unknown error"}"
+                    false to "App Check failed ($lastAppCheckStatus): ${firstAppCheckFailureDetail ?: err.localizedMessage ?: "Unknown error"}"
                 }
             )
             val result = publisher.testConnections(credentials)
