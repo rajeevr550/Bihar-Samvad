@@ -12,6 +12,8 @@ import com.example.card.NewsCardRenderer
 import com.example.data.ai.NewsAiRepository
 import com.example.data.ai.getFirebaseDiagnosticMessage
 import com.example.data.ai.isFirebaseConfigured
+import com.example.data.ai.lastAppCheckStatus
+import com.example.data.ai.refreshAppCheckToken
 import com.example.data.local.BannerStyle
 import com.example.data.local.ConnectionCheckResult
 import com.example.data.local.EarningLogEntity
@@ -120,8 +122,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
-    val firebaseDiagnostic: Pair<Boolean, String>
-        get() = getFirebaseDiagnosticMessage(getApplication())
+    private val _firebaseDiagnostic = MutableStateFlow(getFirebaseDiagnosticMessage(application))
+    val firebaseDiagnostic: StateFlow<Pair<Boolean, String>> = _firebaseDiagnostic.asStateFlow()
 
     private var schedulerJob: Job? = null
     private var renderJob: Job? = null
@@ -224,11 +226,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 step = "Fetching & writing journalistic Hindi news copy...",
                 progress = 0.25f
             )
-            val newsPkg = aiRepository.generateHindiNewsPackage(
-                category = category,
-                customTopicHint = customTopic,
-                dateLabel = dateStamp
-            )
+            val newsPkg = runWithAppCheckRefresh {
+                aiRepository.generateHindiNewsPackage(
+                    category = category,
+                    customTopicHint = customTopic,
+                    dateLabel = dateStamp
+                )
+            }
 
             var bgBitmap: Bitmap? = null
             var bgException: Throwable? = null
@@ -386,20 +390,48 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun isAppCheckOr403Error(error: Throwable): Boolean {
+        val combined = "${error.localizedMessage.orEmpty()} ${error.cause?.localizedMessage.orEmpty()}".lowercase()
+        return "app check" in combined || "403" in combined
+    }
+
+    private suspend fun <T> runWithAppCheckRefresh(block: suspend () -> T): T {
+        return try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isAppCheckOr403Error(e)) throw e
+            Log.w(TAG, "AI request hit 403/App Check error; forcing App Check token refresh once", e)
+            val refreshResult = refreshAppCheckToken(getApplication(), forceRefresh = true)
+            _firebaseDiagnostic.value = getFirebaseDiagnosticMessage(getApplication())
+            if (refreshResult.isSuccess) {
+                block()
+            } else {
+                val tokenErr = refreshResult.exceptionOrNull()?.localizedMessage
+                throw IllegalStateException(
+                    "${e.localizedMessage ?: "HTTP 403"} [App Check: ${tokenErr ?: lastAppCheckStatus}]",
+                    e
+                )
+            }
+        }
+    }
+
     private fun formatAiError(error: Throwable): String {
         val raw = error.localizedMessage.orEmpty()
         val causeMsg = error.cause?.localizedMessage.orEmpty()
         val combined = "$raw $causeMsg".lowercase()
+        val detail = raw.ifBlank { causeMsg }.take(220)
         return when {
             "default firebaseapp is not initialized" in combined || "initializeapp" in combined ->
                 "Firebase config (google-services.json) was missing when this APK was built. Add app/google-services.json (or GitHub Secret GOOGLE_SERVICES_JSON) and rebuild the APK."
             "limit: 0" in combined || "exceeded your current quota" in combined || "quota" in combined ->
                 "Firebase Free Tier quota limit reached (AI image generation requires the Firebase Blaze plan). Turn off AI Newsroom Photo for Free Card Mode or pick a Gallery Photo in Card Studio."
             "app check" in combined || "403" in combined ->
-                "Firebase App Check attestation error (HTTP 403). Please verify Firebase App Check & build type."
+                "Firebase App Check / HTTP 403 ($lastAppCheckStatus): $detail"
             "something unexpected happened" in combined && causeMsg.isNotBlank() ->
                 "Network or AI stream error: $causeMsg. Please tap Auto News + Card again."
-            else -> raw.ifBlank { causeMsg.ifBlank { "AI request failed." } }
+            else -> detail.ifBlank { "AI request failed." }
         }
     }
 
@@ -489,11 +521,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _cardDraft.update { it.copy(isGeneratingImage = true, cardError = null) }
             try {
-                val pkg = aiRepository.generateHindiNewsPackage(
-                    category = settings.value.selectedCategory,
-                    customTopicHint = _cardDraft.value.headlineHindi,
-                    dateLabel = _cardDraft.value.dateStamp
-                )
+                val pkg = runWithAppCheckRefresh {
+                    aiRepository.generateHindiNewsPackage(
+                        category = settings.value.selectedCategory,
+                        customTopicHint = _cardDraft.value.headlineHindi,
+                        dateLabel = _cardDraft.value.dateStamp
+                    )
+                }
                 _cardDraft.update {
                     it.copy(
                         headlineHindi = pkg.headlineHindi,
@@ -694,6 +728,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _isTestingConnection.value = true
             prefs.saveCredentials(credentials)
+            val appCheckResult = refreshAppCheckToken(getApplication(), forceRefresh = true)
+            _firebaseDiagnostic.value = appCheckResult.fold(
+                onSuccess = { getFirebaseDiagnosticMessage(getApplication()) },
+                onFailure = { err ->
+                    false to "App Check failed ($lastAppCheckStatus): ${err.localizedMessage ?: "Unknown error"}"
+                }
+            )
             val result = publisher.testConnections(credentials)
             _connectionCheck.value = result
             _isTestingConnection.value = false
