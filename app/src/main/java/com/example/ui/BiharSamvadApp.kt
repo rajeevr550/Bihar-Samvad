@@ -122,6 +122,7 @@ fun BiharSamvadApp(
     val connectionCheck by viewModel.connectionCheck.collectAsStateWithLifecycle()
     val isTestingConnection by viewModel.isTestingConnection.collectAsStateWithLifecycle()
     val firebaseDiagnostic by viewModel.firebaseDiagnostic.collectAsStateWithLifecycle()
+    val personalDebugToken by viewModel.personalDebugToken.collectAsStateWithLifecycle()
 
     var showApkDialog by remember { mutableStateOf(false) }
     var pendingYamlContent by remember { mutableStateOf<String?>(null) }
@@ -342,8 +343,10 @@ fun BiharSamvadApp(
                             connectionResult = connectionCheck,
                             isTestingConnection = isTestingConnection,
                             firebaseStatus = firebaseDiagnostic,
+                            personalDebugToken = personalDebugToken,
                             onSaveCredentials = { viewModel.saveCredentials(it) },
                             onTestConnection = { viewModel.testConnections(it) },
+                            onSavePersonalDebugToken = { viewModel.savePersonalDebugToken(it) },
                             onDownloadGitHubFile = { downloadGitHubWorkflowFile() },
                             onShareGitHubFile = { CardExporter.shareGitHubWorkflowFile(context) }
                         )

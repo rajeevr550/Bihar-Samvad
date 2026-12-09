@@ -13,8 +13,10 @@ import com.example.data.ai.NewsAiRepository
 import com.example.data.ai.ensureAppCheckToken
 import com.example.data.ai.firstAppCheckFailureDetail
 import com.example.data.ai.getFirebaseDiagnosticMessage
+import com.example.data.ai.getSavedPersonalDebugToken
 import com.example.data.ai.isFirebaseConfigured
 import com.example.data.ai.lastAppCheckStatus
+import com.example.data.ai.saveAndApplyPersonalDebugToken
 import com.example.data.local.BannerStyle
 import com.example.data.local.ConnectionCheckResult
 import com.example.data.local.EarningLogEntity
@@ -125,6 +127,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _firebaseDiagnostic = MutableStateFlow(getFirebaseDiagnosticMessage(application))
     val firebaseDiagnostic: StateFlow<Pair<Boolean, String>> = _firebaseDiagnostic.asStateFlow()
+
+    private val _personalDebugToken = MutableStateFlow(getSavedPersonalDebugToken(application))
+    val personalDebugToken: StateFlow<String> = _personalDebugToken.asStateFlow()
 
     private var schedulerJob: Job? = null
     private var renderJob: Job? = null
@@ -394,13 +399,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private suspend fun <T> runWithAppCheckRefresh(block: suspend () -> T): T {
         val tokenCheck = ensureAppCheckToken(getApplication(), forceRefresh = false)
         _firebaseDiagnostic.value = getFirebaseDiagnosticMessage(getApplication())
-        tokenCheck.onFailure { tokenErr ->
-            throw IllegalStateException(
-                "App Check attestation failed before AI call: ${firstAppCheckFailureDetail ?: tokenErr.localizedMessage ?: lastAppCheckStatus}",
-                tokenErr
-            )
+        // Do NOT block the AI call if App Check fails locally — if Firebase AI Logic is Unenforced
+        // in Firebase Console for a sideloaded APK, block() will still succeed.
+        return try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val tokenErr = tokenCheck.exceptionOrNull()
+            if (tokenErr != null) {
+                val combined = "${e.localizedMessage.orEmpty()} ${e.cause?.localizedMessage.orEmpty()}".lowercase()
+                if ("app check" in combined || "403" in combined) {
+                    throw IllegalStateException(
+                        "${e.localizedMessage ?: "HTTP 403"} (${firstAppCheckFailureDetail ?: tokenErr.localizedMessage ?: lastAppCheckStatus})",
+                        e
+                    )
+                }
+            }
+            throw e
         }
-        return block()
     }
 
     private fun formatAiError(error: Throwable): String {
@@ -413,8 +430,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 "Firebase config (google-services.json) was missing when this APK was built. Add app/google-services.json (or GitHub Secret GOOGLE_SERVICES_JSON) and rebuild the APK."
             "limit: 0" in combined || "exceeded your current quota" in combined || "quota" in combined ->
                 "Firebase Free Tier quota limit reached (AI image generation requires the Firebase Blaze plan). Turn off AI Newsroom Photo for Free Card Mode or pick a Gallery Photo in Card Studio."
+            "app attestation failed" in combined ->
+                "Firebase rejected this sideloaded APK (App attestation failed). Fix: Open Super Admin -> generate & paste an App Check Debug Token into Firebase Console (App Check > Manage debug tokens), OR set Firebase AI Logic to Unenforced in Firebase Console."
             "too many attempts" in combined ->
-                "App Check rate-limited (Too many attempts). Close & reopen the app, check internet/VPN, or wait a few minutes. Detail: ${firstAppCheckFailureDetail ?: detail}"
+                "App Check rate-limited (Too many attempts). Close & reopen the app, or set a Firebase Console Debug Token in Super Admin. Detail: ${firstAppCheckFailureDetail ?: detail}"
             "app check" in combined || "403" in combined ->
                 "Firebase App Check / HTTP 403 ($lastAppCheckStatus): $detail"
             "something unexpected happened" in combined && causeMsg.isNotBlank() ->
@@ -709,6 +728,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             prefs.saveCredentials(credentials)
             _events.tryEmit("Super Admin credentials saved locally")
         }
+    }
+
+    fun savePersonalDebugToken(token: String) {
+        val (ok, msg) = saveAndApplyPersonalDebugToken(getApplication(), token)
+        _personalDebugToken.value = getSavedPersonalDebugToken(getApplication())
+        _firebaseDiagnostic.value = if (ok) {
+            getFirebaseDiagnosticMessage(getApplication())
+        } else {
+            false to msg
+        }
+        _events.tryEmit(msg)
     }
 
     fun testConnections(credentials: StudioCredentials) {

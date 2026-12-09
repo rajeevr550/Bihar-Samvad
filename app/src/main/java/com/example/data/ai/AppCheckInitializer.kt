@@ -19,6 +19,9 @@ private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
+private const val PERSONAL_OVERRIDE_PREFS = "bihar_samvad_appcheck_override"
+private const val PERSONAL_DEBUG_TOKEN_KEY = "personal_debug_token"
+
 @Volatile
 private var appCheckProviderInstalled = false
 
@@ -35,6 +38,53 @@ var firstAppCheckFailureDetail: String? = null
 
 fun isFirebaseConfigured(context: Context): Boolean =
     FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
+
+fun getSavedPersonalDebugToken(context: Context): String =
+    context.getSharedPreferences(PERSONAL_OVERRIDE_PREFS, Context.MODE_PRIVATE)
+        .getString(PERSONAL_DEBUG_TOKEN_KEY, "")
+        .orEmpty()
+        .trim()
+
+fun saveAndApplyPersonalDebugToken(context: Context, token: String): Pair<Boolean, String> {
+    val cleanToken = token.trim()
+    val overridePrefs = context.getSharedPreferences(PERSONAL_OVERRIDE_PREFS, Context.MODE_PRIVATE)
+    overridePrefs.edit().putString(PERSONAL_DEBUG_TOKEN_KEY, cleanToken).commit()
+
+    firstAppCheckFailureDetail = null
+    appCheckProviderInstalled = false
+
+    if (cleanToken.isNotBlank()) {
+        try {
+            if (FirebaseApp.getApps(context).isEmpty()) {
+                val app = FirebaseApp.initializeApp(context)
+                if (app == null) {
+                    lastAppCheckStatus = "Missing google-services.json"
+                    return false to "FirebaseApp is not initialized (missing google-services.json)."
+                }
+            }
+            val persistenceKey = FirebaseApp.getInstance().persistenceKey
+            val debugStore = context.getSharedPreferences(
+                "$DEBUG_STORE_PREFIX$persistenceKey",
+                Context.MODE_PRIVATE
+            )
+            debugStore.edit().putString(DEBUG_SECRET_KEY, cleanToken).commit()
+            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                DebugAppCheckProviderFactory.getInstance()
+            )
+            appCheckProviderInstalled = true
+            lastConfiguredDebugToken = cleanToken
+            lastAppCheckStatus = "Personal Debug Token active"
+            return true to "Personal App Check Debug Token saved. Force-close & reopen the app if a previous error was cached."
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to apply personal debug token", e)
+            lastAppCheckStatus = "Token apply failed: ${e.localizedMessage}"
+            return false to (e.localizedMessage ?: "Failed to apply token.")
+        }
+    } else {
+        configureAppCheck(context, null)
+        return true to "Cleared custom debug token; reverted to default App Check provider."
+    }
+}
 
 fun getFirebaseDiagnosticMessage(context: Context): Pair<Boolean, String> {
     return if (isFirebaseConfigured(context)) {
@@ -75,7 +125,7 @@ suspend fun ensureAppCheckToken(
                         val token = tokenResult.token
                         if (token.isNotBlank()) {
                             firstAppCheckFailureDetail = null
-                            lastAppCheckStatus = if (BuildConfig.DEBUG) {
+                            lastAppCheckStatus = if (BuildConfig.DEBUG || getSavedPersonalDebugToken(context).isNotBlank()) {
                                 "Debug token attested"
                             } else {
                                 "reCAPTCHA token attested"
@@ -142,8 +192,12 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             }
         }
 
+        val personalDebugToken = getSavedPersonalDebugToken(context)
+
         if (BuildConfig.DEBUG) {
             val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
+                ?.takeIf { it.isNotBlank() }
+                ?: personalDebugToken.takeIf { it.isNotBlank() }
 
             if (!debugToken.isNullOrEmpty()) {
                 val persistenceKey = FirebaseApp.getInstance().persistenceKey
@@ -155,11 +209,11 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     .putString(DEBUG_SECRET_KEY, debugToken)
                     .commit()
                 lastConfiguredDebugToken = debugToken
-                lastAppCheckStatus = "Debug provider (Intent token set)"
+                lastAppCheckStatus = "Debug provider (token configured)"
                 Log.d(TAG, "App Check debug secret configured successfully.")
             } else {
                 if (lastConfiguredDebugToken.isNullOrEmpty()) {
-                    lastAppCheckStatus = "Debug provider (no Intent token)"
+                    lastAppCheckStatus = "Debug provider (no token)"
                 }
                 Log.w(TAG, "No debug token found in Intent extra.")
             }
@@ -171,6 +225,24 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 appCheckProviderInstalled = true
                 Log.d(TAG, "DebugAppCheckProviderFactory installed.")
             }
+        } else if (personalDebugToken.isNotBlank()) {
+            val persistenceKey = FirebaseApp.getInstance().persistenceKey
+            val prefs = context.getSharedPreferences(
+                "$DEBUG_STORE_PREFIX$persistenceKey",
+                Context.MODE_PRIVATE
+            )
+            prefs.edit()
+                .putString(DEBUG_SECRET_KEY, personalDebugToken)
+                .commit()
+            lastConfiguredDebugToken = personalDebugToken
+            if (!appCheckProviderInstalled) {
+                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                    DebugAppCheckProviderFactory.getInstance()
+                )
+                appCheckProviderInstalled = true
+            }
+            lastAppCheckStatus = "Personal Debug Token active"
+            Log.d(TAG, "DebugAppCheckProviderFactory installed via personal debug token.")
         } else {
             val resId = context.resources.getIdentifier(
                 RECAPTCHA_SITE_KEY_RES,

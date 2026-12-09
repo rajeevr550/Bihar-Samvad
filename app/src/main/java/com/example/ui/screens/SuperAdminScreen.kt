@@ -19,9 +19,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
@@ -47,11 +50,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import java.util.UUID
 import com.example.R
 import com.example.data.local.ConnectionCheckResult
 import com.example.data.local.StudioCredentials
@@ -72,8 +78,10 @@ fun SuperAdminScreen(
     connectionResult: ConnectionCheckResult,
     isTestingConnection: Boolean,
     firebaseStatus: Pair<Boolean, String>,
+    personalDebugToken: String,
     onSaveCredentials: (StudioCredentials) -> Unit,
     onTestConnection: (StudioCredentials) -> Unit,
+    onSavePersonalDebugToken: (String) -> Unit,
     onDownloadGitHubFile: () -> Unit,
     onShareGitHubFile: () -> Unit,
     modifier: Modifier = Modifier
@@ -82,7 +90,15 @@ fun SuperAdminScreen(
     var pageAccessToken by remember { mutableStateOf(savedCredentials.pageAccessToken) }
     var makeWebhookUrl by remember { mutableStateOf(savedCredentials.makeWebhookUrl) }
     var admobBannerId by remember { mutableStateOf(savedCredentials.admobBannerId) }
+    var appCheckDebugToken by remember { mutableStateOf(personalDebugToken) }
     var showToken by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+
+    LaunchedEffect(personalDebugToken) {
+        if (appCheckDebugToken.isEmpty() && personalDebugToken.isNotEmpty()) {
+            appCheckDebugToken = personalDebugToken
+        }
+    }
 
     LaunchedEffect(savedCredentials) {
         if (metaPageId.isEmpty() && savedCredentials.metaPageId.isNotEmpty()) {
@@ -312,6 +328,110 @@ fun SuperAdminScreen(
                         statusOk = if (admobBannerId.isBlank()) null else connectionResult.admobValid,
                         detail = connectionResult.admobMessage
                     )
+                }
+            }
+
+            // Personal Sideloaded APK App Check Debug Token Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = StudioSurface),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, StudioBorder, RoundedCornerShape(16.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Key,
+                            contentDescription = null,
+                            tint = LiveEmerald
+                        )
+                        Column {
+                            Text(
+                                text = "Firebase App Check Token (Phone APK)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Fixes 'App attestation failed' on sideloaded APKs. Generate a UUID, add it in Firebase Console > App Check > Manage debug tokens, then tap Apply.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = appCheckDebugToken,
+                        onValueChange = { appCheckDebugToken = it },
+                        label = { Text("App Check Debug Token (UUID)") },
+                        placeholder = { Text("xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx", color = TextMuted) },
+                        singleLine = true,
+                        trailingIcon = {
+                            if (appCheckDebugToken.isNotBlank()) {
+                                IconButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(appCheckDebugToken.trim()))
+                                    },
+                                    modifier = Modifier.testTag("copy_appcheck_token_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = "Copy debug token"
+                                    )
+                                }
+                            }
+                        },
+                        colors = fieldColors,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("appcheck_debug_token_input")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val generated = UUID.randomUUID().toString()
+                                appCheckDebugToken = generated
+                                clipboard.setText(AnnotatedString(generated))
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(vertical = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("generate_appcheck_token_button")
+                        ) {
+                            Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Generate & Copy")
+                        }
+
+                        Button(
+                            onClick = { onSavePersonalDebugToken(appCheckDebugToken) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = LiveEmerald,
+                                contentColor = StudioBackground
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(vertical = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("apply_appcheck_token_button")
+                        ) {
+                            Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Save & Apply")
+                        }
+                    }
                 }
             }
 
